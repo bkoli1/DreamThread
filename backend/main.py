@@ -3,7 +3,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from typing import List
 import models, schemas, database, ai_service
+import os
 from database import engine, get_db
+
+# Ensure image storage directory exists
+IMAGE_STORAGE_PATH = "static/images"
+os.makedirs(IMAGE_STORAGE_PATH, exist_ok=True)
 
 models.Base.metadata.create_all(bind=engine)
 
@@ -100,6 +105,27 @@ def get_dream(dream_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Dream not found")
     return db_dream
 
+@app.delete("/dreams/{dream_id}")
+def delete_dream(dream_id: int, db: Session = Depends(get_db)):
+    db_dream = db.query(models.Dream).filter(models.Dream.id == dream_id).first()
+    if not db_dream:
+        raise HTTPException(status_code=404, detail="Dream not found")
+    
+    # 1. Cleanup conserved image if it exists
+    image_filename = f"{dream_id}.png"
+    image_path = os.path.join(IMAGE_STORAGE_PATH, image_filename)
+    if os.path.exists(image_path):
+        try:
+            os.remove(image_path)
+            print(f"[DreamThread] Deleted cached image for dream {dream_id}")
+        except Exception as e:
+            print(f"[DreamThread] Failed to delete image file: {e}")
+            
+    # 2. Delete from database
+    db.delete(db_dream)
+    db.commit()
+    return {"message": "Dream deleted successfully"}
+
 @app.patch("/dreams/{dream_id}/select-agent", response_model=schemas.DreamSchema)
 def select_agent(dream_id: int, update: schemas.DreamUpdate, db: Session = Depends(get_db)):
     db_dream = db.query(models.Dream).filter(models.Dream.id == dream_id).first()
@@ -133,13 +159,27 @@ async def get_dream_image(dream_id: int, db: Session = Depends(get_db)):
     if not db_dream:
         raise HTTPException(status_code=404, detail="Dream not found")
     
+    # Check if image is already saved on disk
+    image_filename = f"{dream_id}.png"
+    image_path = os.path.join(IMAGE_STORAGE_PATH, image_filename)
+    
+    if os.path.exists(image_path):
+        with open(image_path, "rb") as f:
+            return Response(content=f.read(), media_type="image/png")
+
+    # If not saved, generate it
     # Smart Manifestation: Use the AI-generated title for better image relevance
     image_prompt_text = db_dream.dream_title or db_dream.transcript[:100]
     
+    image_data = None
+    is_real_ai = False
+
     # Attempt local generation first
     image_data = await ai_service.AIService.fetch_local_image_data(
         image_prompt_text, db_dream.selected_agent or "Jungian"
     )
+    if image_data:
+        is_real_ai = True
     
     # Fallback to backend-mediated external proxy if local fails
     if not image_data:
@@ -147,15 +187,26 @@ async def get_dream_image(dream_id: int, db: Session = Depends(get_db)):
         image_data = await ai_service.AIService.fetch_external_image_proxy(
             image_prompt_text, db_dream.selected_agent or "Jungian"
         )
+        if image_data:
+            is_real_ai = True
         
     # FINAL GUARANTEE: Keyword-Aware Procedural Vibe Fallback
     if not image_data:
-        print(f"[DreamThread] All AI generation failed for dream {dream_id}, generating keyword-aware vibe...")
+        print(f"[DreamThread] All AI generation failed for dream {dream_id}, generating keyword-aware vibe fallback...")
         image_data = ai_service.AIService.generate_vibe_placeholder(
             db_dream.selected_agent or "Jungian", 
             db_dream.transcript,
             db_dream.id
         )
+    
+    # Save the generated image ONLY if it came from a real AI service
+    if image_data and is_real_ai:
+        try:
+            with open(image_path, "wb") as f:
+                f.write(image_data)
+            print(f"[DreamThread] Saved manifested AI image for dream {dream_id} to disk.")
+        except Exception as e:
+            print(f"[DreamThread] Failed to save image for dream {dream_id}: {e}")
         
     return Response(content=image_data, media_type="image/png")
 

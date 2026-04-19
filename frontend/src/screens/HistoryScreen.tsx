@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Brain, Sparkles, Activity, CloudOff, X, Moon, Zap, Users } from 'lucide-react';
+import { Brain, Sparkles, Activity, CloudOff, X, Moon, Zap, Users, Trash2 } from 'lucide-react';
 
 const API_URL = 'http://localhost:8000';
 
@@ -123,14 +123,48 @@ export function HistoryScreen() {
       {/* Detail Modal */}
       <AnimatePresence>
         {selectedDream && (
-          <DreamDetailModal dream={selectedDream} onClose={() => setSelectedDream(null)} />
+          <DreamDetailModal 
+            dream={selectedDream} 
+            onClose={() => setSelectedDream(null)} 
+            onDeleteSuccess={(id) => {
+              setDreams(prev => prev.filter(d => d.id !== id));
+              setSelectedDream(null);
+            }}
+          />
         )}
       </AnimatePresence>
     </div>
   );
 }
 
-function DreamDetailModal({ dream, onClose }: { dream: any, onClose: () => void }) {
+function DreamDetailModal({ dream, onClose, onDeleteSuccess }: { dream: any, onClose: () => void, onDeleteSuccess: (id: number) => void }) {
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const handleDelete = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!confirmDelete) {
+      setConfirmDelete(true);
+      return;
+    }
+
+    setIsDeleting(true);
+    try {
+      const res = await fetch(`${API_URL}/dreams/${dream.id}`, { method: 'DELETE' });
+      if (res.ok) {
+        onDeleteSuccess(dream.id);
+      } else {
+        console.error('Failed to delete dream');
+        setIsDeleting(false);
+        setConfirmDelete(false);
+      }
+    } catch (err) {
+      console.error(err);
+      setIsDeleting(false);
+      setConfirmDelete(false);
+    }
+  };
+
   const selectedAnalysis = dream.analyses?.find((a: any) => a.agent_type === dream.selected_agent);
   const title = dream.dream_title || selectedAnalysis?.title || 'Untitled Vision';
 
@@ -160,9 +194,25 @@ function DreamDetailModal({ dream, onClose }: { dream: any, onClose: () => void 
       className="fixed inset-0 z-[200] bg-black/90 backdrop-blur-md overflow-y-auto"
       onClick={onClose}
     >
-      {/* Close Button Container - Fixed to viewport but constrained to mobile width */}
-      <div className="fixed top-6 left-1/2 -translate-x-1/2 w-full max-w-md flex justify-end px-6 z-[210] pointer-events-none">
-        <button onClick={onClose} className="p-2 glass-button rounded-full pointer-events-auto">
+      {/* Header Buttons Container - Fixed to viewport but constrained to mobile width */}
+      <div className="fixed top-6 left-1/2 -translate-x-1/2 w-full max-w-md flex justify-between px-6 z-[210] pointer-events-none">
+        <button 
+          onClick={handleDelete} 
+          className={`p-2 glass-button rounded-full pointer-events-auto transition-all ${confirmDelete ? 'bg-red-500/20 text-red-400 border-red-500/50' : 'text-white/60'}`}
+          disabled={isDeleting}
+        >
+          {isDeleting ? (
+            <div className="w-5 h-5 border-2 border-red-400/20 border-t-red-400 rounded-full animate-spin" />
+          ) : confirmDelete ? (
+            <Trash2 size={20} className="animate-pulse" />
+          ) : (
+            <Trash2 size={20} />
+          )}
+        </button>
+        <button 
+          onClick={(e) => { e.stopPropagation(); onClose(); }} 
+          className="p-2 glass-button rounded-full pointer-events-auto"
+        >
           <X size={20} className="text-white/60" />
         </button>
       </div>

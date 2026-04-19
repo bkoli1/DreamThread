@@ -26,7 +26,7 @@ class Dream(Base):
     bedtime = Column(String, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
-    analyses = relationship("AgentAnalysis", back_populates="dream")
+    analyses = relationship("AgentAnalysis", back_populates="dream", cascade="all, delete-orphan")
 
 class AgentAnalysis(Base):
     __tablename__ = "agent_analyses"

@@ -220,7 +220,7 @@ class AIService:
         }
 
         try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
+            async with httpx.AsyncClient(timeout=30.0) as client:
                 response = await client.post("http://localhost:11434/v1/images/generations", json=payload)
                 if response.status_code == 200:
                     data = response.json()
@@ -249,7 +249,7 @@ class AIService:
         
         print(f"[DreamThread] Attempting Smart Proxy: {url}")
         try:
-            async with httpx.AsyncClient(timeout=15.0) as client:
+            async with httpx.AsyncClient(timeout=120.0) as client:
                 response = await client.get(url)
                 if response.status_code == 200:
                     return response.content
